@@ -101,7 +101,7 @@ revision で同じ件数や coverage を確認したことを意味しない。
   [安定版リリースタグの同期](../.github/workflows/sync-upstream-tags.yml)は週１回実行する。
   どちらも手動実行できる。`radicalgrimoire/lore` にインストールし、Contents と
   Workflows の読み書きを許可した GitHub App を使用する。この repository の Actions
-  secrets `LORE_SYNC_APP_ID` に App ID、`LORE_SYNC_APP_PRIVATE_KEY` に秘密鍵を設定する。
+  secrets `LORE_SYNC_APP_CLIENT_ID` に Client ID、`LORE_SYNC_APP_PRIVATE_KEY` に秘密鍵を設定する。
   マージ競合やタグの衝突は手動で解決する。
 - [運用ガイドの一覧](operations/README.md)
 - [TLS の確認と切り分け](operations/001-tls-troubleshooting.md) — certificate、trust、接続と更新。
