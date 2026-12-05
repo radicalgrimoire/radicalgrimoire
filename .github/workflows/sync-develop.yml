@@ -1,0 +1,38 @@
+name: Sync upstream main into Lore develop
+
+on:
+  schedule:
+    - cron: '37 3 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: lore-sync-develop
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'radicalgrimoire/radicalgrimoire'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: radicalgrimoire/lore
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.LORE_SYNC_TOKEN }}
+      - name: Merge upstream into main
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git remote add upstream https://github.com/EpicGames/lore.git
+          git fetch --no-tags upstream '+refs/heads/main:refs/remotes/upstream/main'
+          git merge --no-edit refs/remotes/upstream/main
+          git push origin HEAD:refs/heads/main
+      - name: Merge main into develop
+        run: |
+          git fetch --no-tags origin '+refs/heads/develop:refs/remotes/origin/develop'
+          git switch --detach refs/remotes/origin/develop
+          git merge --no-edit --no-ff main
+          git push origin HEAD:refs/heads/develop

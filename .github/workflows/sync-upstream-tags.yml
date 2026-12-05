@@ -1,0 +1,52 @@
+name: Sync upstream Lore release tags
+
+on:
+  schedule:
+    - cron: '17 3 * * 0'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: lore-sync-upstream-tags
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'radicalgrimoire/radicalgrimoire'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: radicalgrimoire/lore
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.LORE_SYNC_TOKEN }}
+      - name: Add upstream remote
+        run: git remote add upstream https://github.com/EpicGames/lore.git
+      - name: Sync stable release tags
+        env:
+          GH_TOKEN: ${{ secrets.LORE_SYNC_TOKEN }}
+        run: |
+          release_tags=$(gh api --paginate repos/EpicGames/lore/releases \
+            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')
+          if [ -z "$release_tags" ]; then
+            echo "::error::No published stable releases were found in EpicGames/lore."
+            exit 1
+          fi
+          release_tags=$(printf '%s\n' "$release_tags" | LC_ALL=C sort -u)
+
+          git fetch --force --prune --no-tags upstream '+refs/tags/*:refs/lore-upstream-tags/*'
+          while IFS= read -r tag; do
+            upstream_ref="refs/lore-upstream-tags/$tag"
+            upstream_object=$(git rev-parse --verify "$upstream_ref")
+            existing=$(git ls-remote --refs origin "refs/tags/$tag")
+            if [ -z "$existing" ]; then
+              git push origin "$upstream_ref:refs/tags/$tag"
+            elif [ "${existing%%$'\t'*}" != "$upstream_object" ]; then
+              echo "::error::Tag '$tag' exists on origin with a different object; refusing to overwrite it."
+              exit 1
+            else
+              echo "Tag '$tag' is already synchronized."
+            fi
+          done <<< "$release_tags"
