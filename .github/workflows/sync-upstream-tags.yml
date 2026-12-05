@@ -16,17 +16,27 @@ jobs:
     if: github.repository == 'radicalgrimoire/radicalgrimoire'
     runs-on: ubuntu-latest
     steps:
+      - name: Generate Lore sync token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          app-id: ${{ secrets.LORE_SYNC_APP_ID }}
+          private-key: ${{ secrets.LORE_SYNC_APP_PRIVATE_KEY }}
+          owner: radicalgrimoire
+          repositories: lore
+          permission-contents: write
+          permission-workflows: write
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: radicalgrimoire/lore
           ref: main
           fetch-depth: 0
-          token: ${{ secrets.LORE_SYNC_TOKEN }}
+          token: ${{ steps.app-token.outputs.token }}
       - name: Add upstream remote
         run: git remote add upstream https://github.com/EpicGames/lore.git
       - name: Sync stable release tags
         env:
-          GH_TOKEN: ${{ secrets.LORE_SYNC_TOKEN }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           release_tags=$(gh api --paginate repos/EpicGames/lore/releases \
             --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')

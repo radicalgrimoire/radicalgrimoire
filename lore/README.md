@@ -99,9 +99,10 @@ revision で同じ件数や coverage を確認したことを意味しない。
 - [フォークの自動同期](../.github/workflows/sync-develop.yml)は、公式 main を毎日
   `radicalgrimoire/lore` の main にマージし、続けて develop にマージする。
   [安定版リリースタグの同期](../.github/workflows/sync-upstream-tags.yml)は週１回実行する。
-  どちらも手動実行できる。この repository の Actions secret `LORE_SYNC_TOKEN` に、
-  `radicalgrimoire/lore` の Contents と Workflows の読み書きを許可した
-  fine-grained PAT を設定する。マージ競合やタグの衝突は手動で解決する。
+  どちらも手動実行できる。`radicalgrimoire/lore` にインストールし、Contents と
+  Workflows の読み書きを許可した GitHub App を使用する。この repository の Actions
+  secrets `LORE_SYNC_APP_ID` に App ID、`LORE_SYNC_APP_PRIVATE_KEY` に秘密鍵を設定する。
+  マージ競合やタグの衝突は手動で解決する。
 - [運用ガイドの一覧](operations/README.md)
 - [TLS の確認と切り分け](operations/001-tls-troubleshooting.md) — certificate、trust、接続と更新。
 - [管理 Web UI の設定と操作](admin-webtools/README.md) — 公開範囲の制限と管理操作。
