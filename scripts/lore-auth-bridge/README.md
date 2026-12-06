@@ -14,14 +14,15 @@ host-native の Ansible と、別の選択肢である Dockerfile を用意す�
 1. Lore Server と互換性があり、Entra の `response_mode=query` と以下の設定 schema を
    持つ bridge revision を選ぶ。管理 endpoint が `/admin` と `/admin/` 以下であることも
    revision ごとに確認する。
-2. [Entra application](../../lore/setup/lore-auth-bridge/005-entra.md) を準備し、
+2. [service user](../../lore/setup/lore-auth-bridge/002-service-user.md) の `lore` user と
+   group、secret 保存用の `/etc/lore/secrets` directory を用意する。既存 user や
+   directory の用途・権限を変更前に確認する。Ansible を使う場合、リンク先の directory
+   一括作成 command は実行せず、`/datadrive/lore/auth` は作らない。
+3. [Entra application](../../lore/setup/lore-auth-bridge/005-entra.md) を準備し、
    redirect URI に `https://<SERVER_IP>:8080/auth/entra/callback` を登録する。client
-   secret は事前に `/etc/lore/secrets/entra-client-secret` に保存する。値を vars、
-   command 引数、shell history、ログ、image、source control に入れない。
-3. [service user](../../lore/setup/lore-auth-bridge/002-service-user.md) の `lore` user と
-   group を用意し、secret を `root:lore`、mode `0640` として service user から読める
-   ようにする。既存 user や directory の用途・権限を事前に確認する。Ansible を使う場合、
-   同手順にある `/datadrive/lore/auth` は作らない。
+   secret は事前に `/etc/lore/secrets/entra-client-secret` に保存し、`root:lore`、
+   mode `0640` として service user から読めるようにする。値を vars、command 引数、
+   shell history、ログ、image、source control に入れない。
 4. `/datadrive` に永続的な local block storage を mount し、
    `findmnt --mountpoint /datadrive` で意図した device を確認する。SQLite に NFS、SMB、
    object storage は使わない。mount point の存在だけでは device の正しさは保証できない。
@@ -72,7 +73,9 @@ repository root で実行する。SSH / sudo の認証方法は環境に合わ�
 
 成功後、[systemd と初期化](../../lore/setup/lore-auth-bridge/008-systemd.md)に従い権限を
 確認し、管理者が `systemctl daemon-reload` と起動を行う。`init-db` と `key generate` は
-実行済みのため再実行しない。[受入確認](../../lore/setup/lore-auth-bridge/009-acceptance.md)
+実行済みのため再実行しない。nginx が既に稼働中の場合は、設定確認後に管理者が
+`sudo systemctl reload nginx` を実行して新しい site を反映する。
+[受入確認](../../lore/setup/lore-auth-bridge/009-acceptance.md)
 に加え、許可外 network から管理 UI / API と ReBAC が拒否されること、許可された管理者の
 login と操作を検証する。管理 UI の利用には別途
 [管理者 user と Entra identity の登録](../../lore/setup/lore-auth-bridge/010-admin-user-setup.md)
