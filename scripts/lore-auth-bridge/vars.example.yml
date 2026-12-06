@@ -1,0 +1,10 @@
+# Copy this file outside the repository and replace every example value.
+# Do not put the Entra client secret in this file.
+bridge_binary_dir: /home/deploy/src/lore-auth-bridge/target/release
+bridge_server_ip: 192.0.2.10
+bridge_listen_ip: 192.0.2.10
+bridge_rebac_allow: 192.0.2.10/32
+bridge_admin_allow: 192.0.2.20/32
+bridge_tenant_id: "00000000-0000-0000-0000-000000000000"
+bridge_client_id: "00000000-0000-0000-0000-000000000000"
+bridge_admin_email: admin@example.com

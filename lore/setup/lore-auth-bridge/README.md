@@ -10,6 +10,9 @@ Lore との互換性を確認する。
 社内 IP / plaintext を基準とする。DNS / TLS では
 [未検証の検討資料](../../work/lore-tls/README.md) と各手順の差分を確認する。
 
+社内 IP / plaintext の新規構築には
+[bridge の Ansible と Dockerfile](../../../scripts/lore-auth-bridge/README.md)も利用できる。
+
 > [!WARNING]
 > 新規構築用である。既存の DB、鍵、certificate、設定を初期化・上書きしない。
 > client secret、JWT signing key、TLS private key、SQLite database を source control、

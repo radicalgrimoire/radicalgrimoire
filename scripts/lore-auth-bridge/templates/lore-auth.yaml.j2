@@ -1,0 +1,44 @@
+server:
+  listen: "127.0.0.1:18080"
+  grpc_listen: "127.0.0.1:18081"
+  grpc_tls_cert_file: "/opt/lore/certs/lore-server.crt"
+  grpc_tls_key_file: "/opt/lore/certs/lore-server.key"
+  public_base_url: {{ ('https://' ~ bridge_server_ip ~ ':8080') | to_json }}
+identity_providers:
+  default: entra
+  providers:
+    entra:
+      type: oidc
+      profile: entra
+      display_name: "Microsoft Entra ID"
+      issuer: {{ ('https://login.microsoftonline.com/' ~ bridge_tenant_id ~ '/v2.0') | to_json }}
+      client_id: {{ bridge_client_id | to_json }}
+      client_secret_file: "/etc/lore/secrets/entra-client-secret"
+      redirect_url: {{ ('https://' ~ bridge_server_ip ~ ':8080/auth/entra/callback') | to_json }}
+      scopes: [openid, email, profile]
+      pkce: required
+      subject:
+        strategy: entra_oid_tid
+        required_tid: {{ bridge_tenant_id | to_json }}
+      trust:
+        email_binding: verified_email_invitation
+database:
+  path: "/datadrive/lore/auth/data/lore-auth.sqlite3"
+authz:
+  backend: rebac
+jwt:
+  issuer: {{ ('https://' ~ bridge_server_ip ~ ':8080') | to_json }}
+  audience: ["lore-service", {{ bridge_server_ip | to_json }}]
+  ttl_seconds: 32400
+  signing_key_dir: "/datadrive/lore/auth/keys"
+  active_kid: "lore-entra-01"
+lore:
+  auth_url: {{ ('https://' ~ bridge_server_ip ~ ':8081') | to_json }}
+  repository_create_url: "http://127.0.0.1:41337"
+admin:
+  admin_emails: [{{ bridge_admin_email | to_json }}]
+security:
+  device_code_ttl_seconds: 600
+  device_poll_interval_seconds: 3
+  session_ttl_seconds: 3600
+  rebac_allowed_peer_cidrs: ["127.0.0.1/32", "::1/128"]

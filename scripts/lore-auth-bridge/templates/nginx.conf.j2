@@ -1,0 +1,59 @@
+server {
+    listen 127.0.0.1:8080 ssl;
+    listen {{ bridge_listen_ip }}:8080 ssl;
+    server_name {{ bridge_server_ip }};
+    ssl_certificate /opt/lore/certs/lore-server.crt;
+    ssl_certificate_key /opt/lore/certs/lore-server.key;
+    access_log off;
+    location = /admin {
+        allow 127.0.0.1;
+        allow {{ bridge_admin_allow }};
+        deny all;
+        proxy_pass http://127.0.0.1:18080;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header x-lore-client-ip $remote_addr;
+    }
+    location ^~ /admin/ {
+        allow 127.0.0.1;
+        allow {{ bridge_admin_allow }};
+        deny all;
+        proxy_pass http://127.0.0.1:18080;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header x-lore-client-ip $remote_addr;
+    }
+    location / {
+        proxy_pass http://127.0.0.1:18080;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header x-lore-client-ip $remote_addr;
+    }
+}
+server {
+    listen 127.0.0.1:8081 ssl;
+    listen {{ bridge_listen_ip }}:8081 ssl;
+    http2 on;
+    server_name {{ bridge_server_ip }};
+    ssl_certificate /opt/lore/certs/lore-server.crt;
+    ssl_certificate_key /opt/lore/certs/lore-server.key;
+    access_log off;
+    grpc_ssl_trusted_certificate /opt/lore/certs/lore-server.crt;
+    grpc_ssl_verify on;
+    grpc_ssl_server_name on;
+    grpc_ssl_name localhost;
+    location ^~ /ucs.auth.RebacApi/ {
+        allow 127.0.0.1;
+        allow {{ bridge_rebac_allow }};
+        deny all;
+        grpc_set_header x-lore-client-ip $remote_addr;
+        grpc_pass grpcs://127.0.0.1:18081;
+    }
+    location / {
+        grpc_set_header x-lore-client-ip $remote_addr;
+        grpc_pass grpcs://127.0.0.1:18081;
+    }
+}

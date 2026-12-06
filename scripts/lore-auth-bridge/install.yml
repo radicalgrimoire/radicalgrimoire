@@ -1,0 +1,348 @@
+---
+- name: Install a new host-native lore-auth-bridge
+  hosts: bridge
+  become: true
+  gather_facts: true
+  any_errors_fatal: true
+  vars:
+    bridge_new_paths:
+      - /opt/lore/bin/lore-auth-server
+      - /opt/lore/bin/lore-authctl
+      - /opt/lore/config/lore-auth.yaml
+      - /opt/lore/certs/lore-server.crt
+      - /opt/lore/certs/lore-server.key
+      - /opt/lore/certs/lore-auth-trust-bundle.pem
+      - /etc/systemd/system/lore-auth.service
+      - /etc/nginx/sites-available/lore-auth
+      - /etc/nginx/sites-enabled/lore-auth
+      - /datadrive/lore/auth
+    bridge_parent_dirs:
+      - {path: /opt/lore, owner: root, group: root, mode: "0755"}
+      - {path: /opt/lore/bin, owner: root, group: root, mode: "0755"}
+      - {path: /opt/lore/config, owner: root, group: lore, mode: "0750"}
+      - {path: /opt/lore/certs, owner: root, group: lore, mode: "0750"}
+      - {path: /datadrive/lore, owner: lore, group: lore, mode: "0750"}
+  tasks:
+    - name: Require actual execution and Ubuntu
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - ansible_facts.distribution == 'Ubuntu'
+        fail_msg: "This new-install playbook requires Ubuntu and cannot run in check mode."
+
+    - name: Validate required settings
+      ansible.builtin.assert:
+        that:
+          - bridge_binary_dir is defined and bridge_binary_dir is match('^/')
+          - bridge_server_ip is defined
+          - bridge_listen_ip is defined
+          - bridge_rebac_allow is defined
+          - bridge_admin_allow is defined
+          - bridge_tenant_id is defined and bridge_tenant_id is match('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')
+          - bridge_client_id is defined and bridge_client_id is match('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')
+          - bridge_admin_email is defined and bridge_admin_email is match('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+$')
+        fail_msg: "Fill in all settings in a private copy of vars.example.yml."
+
+    - name: Validate IPv4 addresses and restricted CIDRs
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -c
+          - |
+            import ipaddress, sys
+            for value in sys.argv[1:3]:
+                ip = ipaddress.IPv4Address(value)
+                if ip.is_loopback or ip.is_unspecified or ip.is_multicast:
+                    raise ValueError(f"not a usable non-loopback IPv4 address: {value}")
+            for value in sys.argv[3:]:
+                if "/" in value:
+                    prefix = value.split("/", 1)[1]
+                    if not prefix.isascii() or not prefix.isdigit() or not 0 <= int(prefix) <= 32:
+                        raise ValueError(f"invalid CIDR prefix: {value}")
+                network = ipaddress.IPv4Network(value, strict=False)
+                if network.prefixlen == 0:
+                    raise ValueError(f"unrestricted CIDR: {value}")
+          - "{{ bridge_server_ip }}"
+          - "{{ bridge_listen_ip }}"
+          - "{{ bridge_rebac_allow }}"
+          - "{{ bridge_admin_allow }}"
+      changed_when: false
+
+    - name: Check that the persistent filesystem is mounted
+      ansible.builtin.command:
+        argv: [findmnt, --mountpoint, /datadrive]
+      changed_when: false
+
+    - name: Check service state
+      ansible.builtin.command:
+        argv: [systemctl, show, lore-auth.service, --property=ActiveState, --value]
+      register: bridge_service_state
+      changed_when: false
+      failed_when: bridge_service_state.rc != 0 or bridge_service_state.stdout | trim != 'inactive'
+
+    - name: Inspect new installation paths
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        follow: false
+      loop: "{{ bridge_new_paths }}"
+      register: bridge_targets
+
+    - name: Refuse existing installation paths
+      ansible.builtin.assert:
+        that: not item.stat.exists
+        fail_msg: "New installation only: {{ item.item }} already exists."
+      loop: "{{ bridge_targets.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Inspect parent directories
+      ansible.builtin.stat:
+        path: "{{ item.path }}"
+        follow: false
+      loop: "{{ bridge_parent_dirs }}"
+      register: bridge_parents
+
+    - name: Reject symlinked or non-directory parents
+      ansible.builtin.assert:
+        that: not item.stat.exists or (item.stat.isdir and not item.stat.islnk)
+        fail_msg: "Expected a real directory, not a symlink: {{ item.item.path }}"
+      loop: "{{ bridge_parents.results }}"
+      loop_control:
+        label: "{{ item.item.path }}"
+
+    - name: Inspect the prepared Entra secret
+      ansible.builtin.stat:
+        path: /etc/lore/secrets/entra-client-secret
+        follow: false
+      register: bridge_secret
+      no_log: true
+
+    - name: Require a protected and nonempty Entra secret
+      ansible.builtin.assert:
+        that:
+          - bridge_secret.stat.exists
+          - bridge_secret.stat.isreg | default(false)
+          - bridge_secret.stat.size | default(0) | int > 0
+          - bridge_secret.stat.uid | default(-1) == 0
+          - bridge_secret.stat.gr_name | default('') == 'lore'
+          - bridge_secret.stat.mode | default('') == '0640'
+        fail_msg: "Prepare the Entra secret as root:lore, mode 0640, before running."
+
+    - name: Check service account can read the secret
+      ansible.builtin.command:
+        argv: [runuser, -u, lore, -g, lore, --, test, -r, /etc/lore/secrets/entra-client-secret]
+      changed_when: false
+
+    - name: Inspect controller binaries
+      ansible.builtin.stat:
+        path: "{{ bridge_binary_dir }}/{{ item }}"
+      loop: [lore-auth-server, lore-authctl]
+      delegate_to: localhost
+      become: false
+      register: bridge_binaries
+
+    - name: Require built controller binaries
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists
+          - item.stat.isreg | default(false)
+          - item.stat.executable | default(false)
+        fail_msg: "Build {{ item.item }} on the Ansible controller first."
+      loop: "{{ bridge_binaries.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Create missing parent directories without changing existing permissions
+      ansible.builtin.file:
+        path: "{{ item.item.path }}"
+        state: directory
+        owner: "{{ item.item.owner }}"
+        group: "{{ item.item.group }}"
+        mode: "{{ item.item.mode }}"
+      when: not item.stat.exists
+      loop: "{{ bridge_parents.results }}"
+      loop_control:
+        label: "{{ item.item.path }}"
+
+    - name: Exclusively create the new persistent data root
+      ansible.builtin.command:
+        argv: [mkdir, -m, "0750", /datadrive/lore/auth]
+
+    - name: Set ownership and create persistent data directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: lore
+        group: lore
+        mode: "0750"
+      loop:
+        - /datadrive/lore/auth
+        - /datadrive/lore/auth/data
+        - /datadrive/lore/auth/keys
+
+    - name: Install bridge binaries
+      ansible.builtin.copy:
+        src: "{{ bridge_binary_dir }}/{{ item }}"
+        dest: "/opt/lore/bin/{{ item }}"
+        owner: root
+        group: root
+        mode: "0755"
+        force: false
+      loop: [lore-auth-server, lore-authctl]
+      register: bridge_installed_binary
+      failed_when: not bridge_installed_binary.changed
+
+    - name: Create temporary certificate directory
+      ansible.builtin.tempfile:
+        state: directory
+        path: /opt/lore/certs
+        prefix: .lore-auth-setup.
+      register: bridge_cert_stage
+
+    - name: Generate and install a self-signed certificate
+      block:
+        - name: Generate certificate and private key
+          ansible.builtin.command:
+            argv:
+              - openssl
+              - req
+              - -x509
+              - -newkey
+              - rsa:2048
+              - -nodes
+              - -sha256
+              - -days
+              - "365"
+              - -subj
+              - "/CN={{ bridge_server_ip }}"
+              - -addext
+              - "basicConstraints=critical,CA:FALSE"
+              - -addext
+              - "keyUsage=critical,digitalSignature,keyEncipherment"
+              - -addext
+              - "extendedKeyUsage=serverAuth"
+              - -addext
+              - "subjectAltName=IP:{{ bridge_server_ip }},DNS:localhost,IP:127.0.0.1"
+              - -keyout
+              - "{{ bridge_cert_stage.path }}/key"
+              - -out
+              - "{{ bridge_cert_stage.path }}/cert"
+
+        - name: Install certificate and key without overwriting
+          ansible.builtin.copy:
+            src: "{{ bridge_cert_stage.path }}/{{ item.src }}"
+            dest: "{{ item.dest }}"
+            remote_src: true
+            owner: root
+            group: lore
+            mode: "{{ item.mode }}"
+            force: false
+          loop:
+            - {src: key, dest: /opt/lore/certs/lore-server.key, mode: "0640"}
+            - {src: cert, dest: /opt/lore/certs/lore-server.crt, mode: "0644"}
+          register: bridge_cert_install
+          failed_when: not bridge_cert_install.changed
+      always:
+        - name: Remove this run's temporary certificate directory
+          ansible.builtin.file:
+            path: "{{ bridge_cert_stage.path }}"
+            state: absent
+
+    - name: Read public trust certificates
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      loop:
+        - /etc/ssl/certs/ca-certificates.crt
+        - /opt/lore/certs/lore-server.crt
+      register: bridge_trust_certs
+
+    - name: Create combined trust bundle
+      ansible.builtin.copy:
+        content: "{{ (bridge_trust_certs.results[0].content | b64decode) ~ (bridge_trust_certs.results[1].content | b64decode) }}"
+        dest: /opt/lore/certs/lore-auth-trust-bundle.pem
+        owner: root
+        group: lore
+        mode: "0640"
+        force: false
+      register: bridge_trust_install
+      failed_when: not bridge_trust_install.changed
+
+    - name: Create configuration and systemd unit
+      ansible.builtin.template:
+        src: "{{ item.src }}"
+        dest: "{{ item.dest }}"
+        owner: root
+        group: "{{ item.group }}"
+        mode: "{{ item.mode }}"
+        force: false
+      loop:
+        - {src: lore-auth.yaml.j2, dest: /opt/lore/config/lore-auth.yaml, group: lore, mode: "0640"}
+        - {src: lore-auth.service.j2, dest: /etc/systemd/system/lore-auth.service, group: root, mode: "0644"}
+      register: bridge_config_install
+      failed_when: not bridge_config_install.changed
+
+    - name: Check service account file access
+      ansible.builtin.command:
+        argv: [runuser, -u, lore, -g, lore, --, test, "{{ item.flag }}", "{{ item.path }}"]
+      loop:
+        - {flag: -r, path: /opt/lore/config/lore-auth.yaml}
+        - {flag: -r, path: /opt/lore/certs/lore-server.key}
+        - {flag: -r, path: /opt/lore/certs/lore-auth-trust-bundle.pem}
+        - {flag: -w, path: /datadrive/lore/auth/data}
+        - {flag: -w, path: /datadrive/lore/auth/keys}
+      changed_when: false
+
+    - name: Configure nginx and initialize bridge state
+      block:
+        - name: Install nginx site
+          ansible.builtin.template:
+            src: nginx.conf.j2
+            dest: /etc/nginx/sites-available/lore-auth
+            owner: root
+            group: root
+            mode: "0644"
+            force: false
+          register: bridge_site
+          failed_when: not bridge_site.changed
+
+        - name: Enable nginx site without reloading nginx
+          ansible.builtin.file:
+            src: /etc/nginx/sites-available/lore-auth
+            dest: /etc/nginx/sites-enabled/lore-auth
+            state: link
+            force: false
+          register: bridge_site_link
+          failed_when: not bridge_site_link.changed
+
+        - name: Validate the complete nginx configuration
+          ansible.builtin.command:
+            argv: [nginx, -t]
+          changed_when: false
+
+        - name: Initialize new database
+          ansible.builtin.command:
+            argv: [runuser, -u, lore, -g, lore, --, /opt/lore/bin/lore-authctl, --config, /opt/lore/config/lore-auth.yaml, init-db]
+
+        - name: Generate new JWT signing key
+          ansible.builtin.command:
+            argv: [runuser, -u, lore, -g, lore, --, /opt/lore/bin/lore-authctl, --config, /opt/lore/config/lore-auth.yaml, key, generate, --kid, lore-entra-01]
+      rescue:
+        - name: Remove nginx link created by this run
+          ansible.builtin.file:
+            path: /etc/nginx/sites-enabled/lore-auth
+            state: absent
+          when: bridge_site_link is defined and bridge_site_link.changed | default(false)
+
+        - name: Remove nginx site created by this run
+          ansible.builtin.file:
+            path: /etc/nginx/sites-available/lore-auth
+            state: absent
+          when: bridge_site is defined and bridge_site.changed | default(false)
+
+        - name: Stop after partial installation
+          ansible.builtin.fail:
+            msg: "Installation failed. Services were not started; inspect remaining files, database and keys before recovery."
+
+    - name: Report manual startup requirement
+      ansible.builtin.debug:
+        msg: "No service was started or enabled. Verify the setup, then start it manually."

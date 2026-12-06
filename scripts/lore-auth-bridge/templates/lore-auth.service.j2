@@ -1,0 +1,24 @@
+[Unit]
+Description=Lore authentication bridge
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor=/datadrive
+ConditionPathIsMountPoint=/datadrive
+
+[Service]
+Type=simple
+User=lore
+Group=lore
+WorkingDirectory=/opt/lore
+Environment=SSL_CERT_FILE=/opt/lore/certs/lore-auth-trust-bundle.pem
+ExecStart=/opt/lore/bin/lore-auth-server --config /opt/lore/config/lore-auth.yaml
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/datadrive/lore/auth
+
+[Install]
+WantedBy=multi-user.target
