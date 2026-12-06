@@ -98,7 +98,7 @@ revision で同じ件数や coverage を確認したことを意味しない。
 
 - [フォークの自動同期](../.github/workflows/sync-develop.yml)は、公式 main を毎日
   `radicalgrimoire/lore` の main にマージし、続けて develop にマージする。
-  [安定版リリースタグの同期](../.github/workflows/sync-upstream-tags.yml)は週１回実行する。
+  [安定版リリースタグの同期](../.github/workflows/sync-upstream-tags.yml)は毎日 0:00 JST に実行する。
   どちらも手動実行できる。`radicalgrimoire/lore` にインストールし、Contents と
   Workflows の読み書きを許可した GitHub App を使用する。この repository の Actions
   secrets `LORE_SYNC_APP_CLIENT_ID` に Client ID、`LORE_SYNC_APP_PRIVATE_KEY` に秘密鍵を設定する。
