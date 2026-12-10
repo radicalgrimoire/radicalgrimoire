@@ -15,6 +15,11 @@ on:
         required: false
         type: boolean
         default: false
+      runtime_info:
+        description: 'Include runtime versions in the scan summary.'
+        required: false
+        type: boolean
+        default: false
     secrets:
       GEMINI_API_KEY:
         required: false
@@ -61,4 +66,13 @@ jobs:
           ENABLE_AI_SUMMARY: ${{ inputs.ai_summary }}
           GEMINI_API_KEY: ${{ inputs.ai_summary && secrets.GEMINI_API_KEY || '' }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-2.5-flash' }}
-        run: python3 scripts/summarize_trivy.py trivy-report.json
+          BUILD_PATH: ${{ inputs.build_path }}
+          IMAGE_NAME: ${{ steps.build.outputs.image_name }}
+          RUNTIME_INFO: ${{ inputs.runtime_info }}
+        run: |
+          if [ "$RUNTIME_INFO" = "true" ]; then
+            python3 scripts/summarize_trivy.py trivy-report.json \
+              --service "$BUILD_PATH" --image "$IMAGE_NAME" --image-archive "$IMAGE_NAME.tar"
+          else
+            python3 scripts/summarize_trivy.py trivy-report.json
+          fi
