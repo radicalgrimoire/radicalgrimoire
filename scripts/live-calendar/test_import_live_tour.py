@@ -1,9 +1,11 @@
 import importlib.util
+import io
 from pathlib import Path
 import tempfile
 import unittest
 from datetime import timedelta
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 from icalendar import Calendar
 
@@ -27,6 +29,30 @@ EVENTS = [
 
 
 class ImportLiveTourTests(unittest.TestCase):
+    def test_api_http_error_identifies_source_and_redacts_key(self):
+        body = b'{"error":{"message":"API key test-key is invalid"}}'
+        error = HTTPError("https://example.org", 400, "Bad Request", {}, io.BytesIO(body))
+        with patch.object(module.urllib.request, "urlopen", side_effect=error):
+            with self.assertRaises(ValueError) as raised:
+                module.request_tour("text", "test-key")
+        self.assertIn("Gemini API", str(raised.exception))
+        self.assertIn("HTTP 400", str(raised.exception))
+        self.assertIn("[REDACTED]", str(raised.exception))
+        self.assertNotIn("test-key", str(raised.exception))
+
+    def test_page_http_error_identifies_source(self):
+        error = HTTPError(URL, 400, "Bad Request", {}, io.BytesIO(b""))
+        with patch.object(module.urllib.request, "build_opener") as build:
+            build.return_value.open.side_effect = error
+            with self.assertRaisesRegex(ValueError, "公演ページ.*HTTP 400"):
+                module.fetch_page(URL)
+
+    def test_api_http_error_with_non_json_body_still_reports_status(self):
+        error = HTTPError("https://example.org", 503, "Unavailable", {}, io.BytesIO(b"Unavailable"))
+        with patch.object(module.urllib.request, "urlopen", side_effect=error):
+            with self.assertRaisesRegex(ValueError, "Gemini API.*HTTP 503"):
+                module.request_tour("text", "test-key")
+
     def test_import_saves_calendar_in_calender_directory(self):
         response = {"title": "sumika Live Tour 2027", "events": EVENTS}
         with (

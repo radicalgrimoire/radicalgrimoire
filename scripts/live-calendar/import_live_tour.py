@@ -98,8 +98,11 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def fetch_page(url: str) -> str:
     opener = urllib.request.build_opener(NoRedirect)
     request = urllib.request.Request(url, headers={"User-Agent": "live-tour-calendar/1.0"})
-    with opener.open(request, timeout=30) as response:
-        data = response.read(2_000_001)
+    try:
+        with opener.open(request, timeout=30) as response:
+            data = response.read(2_000_001)
+    except urllib.error.HTTPError as error:
+        raise ValueError(f"公演ページの取得に失敗しました: HTTP {error.code}") from error
     if len(data) > 2_000_000:
         raise ValueError("公演情報ページが大きすぎます")
     return data.decode("utf-8")
@@ -197,8 +200,22 @@ def request_tour(text: str, api_key: str) -> dict:
         headers={"Content-Type": "application/json", "X-goog-api-key": api_key},
         method="POST",
     )
-    with urllib.request.urlopen(request, timeout=90) as response:
-        result = json.load(response)
+    try:
+        with urllib.request.urlopen(request, timeout=90) as response:
+            result = json.load(response)
+    except urllib.error.HTTPError as error:
+        detail = ""
+        try:
+            payload = json.loads(error.read(16384))
+            api_error = payload.get("error", {})
+            if isinstance(api_error, dict):
+                message = api_error.get("message")
+                if isinstance(message, str):
+                    detail = message.replace(api_key, "[REDACTED]")[:500]
+        except (ValueError, UnicodeDecodeError, AttributeError):
+            pass
+        suffix = f": {detail}" if detail else ""
+        raise ValueError(f"Gemini APIの呼び出しに失敗しました: HTTP {error.code}{suffix}") from error
     try:
         return json.loads(result["candidates"][0]["content"]["parts"][0]["text"])
     except (KeyError, IndexError, TypeError, json.JSONDecodeError) as error:
