@@ -264,8 +264,10 @@ def validate_tour(data: object, text: str) -> tuple[str, list[dict]]:
             datetime.strptime(opening, "%H:%M")
         except ValueError as error:
             raise ValueError("公演日時が不正です") from error
-        if str(moment.year) not in source or not normalized(venue) or normalized(venue) not in source:
-            raise ValueError("公演年または会場を元ページで確認できません")
+        if str(moment.year) not in source:
+            raise ValueError(f"抽出した公演年を元ページで確認できません: 日付={date!r}")
+        if not normalized(venue) or normalized(venue) not in source:
+            raise ValueError(f"抽出した会場を元ページで確認できません: 日付={date!r}, 会場={venue[:200]!r}")
         key = (moment.month, moment.day, opening, start)
         actual[(moment.year, *key) if shared else key] += 1
         validated.append({"start": moment, "open": opening, "venue": normalized(venue)})

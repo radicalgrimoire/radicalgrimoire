@@ -160,6 +160,17 @@ class ImportLiveTourTests(unittest.TestCase):
             with self.subTest(events=events), self.assertRaises(ValueError):
                 module.validate_tour({"title": "sumika Live Tour 2027", "events": events}, text)
 
+    def test_validation_error_identifies_unmatched_year_or_venue(self):
+        text = module.concert_text(HTML)
+        for event, expected in (
+            (dict(EVENTS[0], date="2028-07-02"), ("公演年", "2028-07-02")),
+            (dict(EVENTS[0], venue="存在しない会場"), ("会場", "2027-07-02", "存在しない会場")),
+        ):
+            with self.subTest(event=event), self.assertRaises(ValueError) as error:
+                module.validate_tour({"title": "sumika Live Tour 2027", "events": [event, EVENTS[1]]}, text)
+            for value in expected:
+                self.assertIn(value, str(error.exception))
+
     def test_missing_or_unrecognized_page_is_rejected(self):
         with self.assertRaises(ValueError):
             module.concert_text("<html>ログインしてください</html>")
