@@ -14,7 +14,7 @@
 Name と任意の Organization を指定して作成できる。指定時の名前は `Organization/Name` に
 なる。各部分は半角英数字、`-`、`_`、`.` を使え、先頭の `.` は不可。ログイン中の管理者の
 認証で Lore に repository と `main` branch を作成し、ReBAC に同期された認可 record を
-確認して監査する。
+確認して監査する。あｆだえｗふぇあふぁ
 
 この機能には対応する Lore Server と `lore.repository_create_url` が必要。HTTP は loopback
 IP のみ使用でき、それ以外は信頼された certificate を持つ HTTPS を使う。Lore の作成、

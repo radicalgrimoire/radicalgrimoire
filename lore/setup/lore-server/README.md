@@ -5,6 +5,9 @@ Ubuntu host に Lore Server を配置し、構築済みの `lore-auth-bridge` �
 Ubuntu 26.04 LTS / x86_64 だが、この一般化した手順自体は別環境で通し検証していない。
 DNS / TLS は [未検証の検討資料](../../work/lore-tls/README.md) を参照する。
 
+社内 IP / plaintext の新規構築と binary 更新には
+[構築・更新スクリプト](../../../scripts/lore-server/README.md)も利用できる。
+
 > [!WARNING]
 > 新規構築用である。既存の store、設定、certificate を初期化・上書きしない。
 

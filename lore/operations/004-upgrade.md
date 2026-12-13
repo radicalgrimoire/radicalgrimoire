@@ -5,6 +5,9 @@
 [bridge の更新](007-bridge-upgrade.md) を参照する。
 実環境により service 名、path、store migration、wire 互換性は異なる。一般化した手順は未検証。
 
+binary の配置には [構築・更新スクリプト](../../scripts/lore-server/README.md#更新)も
+利用できる。停止、backup と受入確認は管理者が行う。
+
 ## 1. 更新前の確認
 
 1. 対象の Lore / bridge / Windows CLI revision、release note、wire・token store・store
