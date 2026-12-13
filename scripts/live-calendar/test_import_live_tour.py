@@ -1,0 +1,182 @@
+import importlib.util
+from pathlib import Path
+import tempfile
+import unittest
+from datetime import timedelta
+from unittest.mock import patch
+
+from icalendar import Calendar
+
+
+spec = importlib.util.spec_from_file_location("import_live_tour", Path(__file__).with_name("import_live_tour.py"))
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+
+URL = "https://sumika-atticroom.com/s/n62/ticket/detail/ticket261213"
+HTML = """<html><div class="concert_information">
+<p>公演情報</p><b>sumika Live Tour 2027</b><br>
+○岐阜公演<br>7⽉2⽇(⾦)開場18:00/開演19:00<br>
+⻑良川国際会議場 メインホール<br>
+7⽉3⽇(土)開場16:00/開演17:00<br>別の会場<br>
+【チケット券種・料金】<br>2026年12月13日
+</div></html>"""
+EVENTS = [
+    {"date": "2027-07-02", "open": "18:00", "start": "19:00", "venue": "長良川国際会議場 メインホール"},
+    {"date": "2027-07-03", "open": "16:00", "start": "17:00", "venue": "別の会場"},
+]
+
+
+class ImportLiveTourTests(unittest.TestCase):
+    def test_import_saves_calendar_in_calender_directory(self):
+        response = {"title": "sumika Live Tour 2027", "events": EVENTS}
+        with (
+            patch("sys.argv", ["import_live_tour.py"]),
+            patch.object(module, "load_config", return_value=[(2, URL, "sumika-ticket261213")]),
+            patch.dict("os.environ", {"GEMINI_APIKEY": "test-key"}),
+            patch.object(module, "fetch_page", return_value=HTML),
+            patch.object(module, "request_tour", return_value=response),
+            patch.object(Path, "exists", return_value=False),
+            patch.object(Path, "mkdir"),
+            patch.object(Path, "write_bytes", autospec=True) as write,
+        ):
+            module.main()
+        path, contents = write.call_args.args
+        self.assertEqual(path, module.ROOT / "calender" / "sumika-ticket261213.ics")
+        self.assertEqual(len(list(Calendar.from_ical(contents).walk("VEVENT"))), 2)
+
+    def test_calendar_has_all_jst_shows_and_is_repeatable(self):
+        text = module.concert_text(HTML)
+        title, events = module.validate_tour({"title": "sumika Live Tour 2027", "events": EVENTS}, text)
+        first = module.make_calendar(title, events, URL, 2)
+        second = module.make_calendar(title, events, URL, 2, first)
+        self.assertEqual(first, second)
+        calendar = Calendar.from_ical(first)
+        shows = list(calendar.walk("VEVENT"))
+        self.assertEqual(len(shows), 2)
+        self.assertEqual(shows[0].decoded("DTSTART").astimezone(module.JST).hour, 19)
+        self.assertEqual(shows[0].decoded("DTEND") - shows[0].decoded("DTSTART"), timedelta(hours=2))
+        self.assertEqual(str(shows[0]["LOCATION"]), "長良川国際会議場 メインホール")
+        self.assertIn("開場 18:00", str(shows[0]["DESCRIPTION"]))
+        self.assertIn("仮設定", str(shows[0]["DESCRIPTION"]))
+        self.assertEqual(str(shows[0]["URL"]), URL)
+        self.assertNotEqual(shows[0]["UID"], shows[1]["UID"])
+        self.assertNotIn(b"\n", first.replace(b"\r\n", b""))
+
+    def test_per_tour_duration_is_used(self):
+        text = module.concert_text(HTML)
+        title, events = module.validate_tour({"title": "sumika Live Tour 2027", "events": EVENTS}, text)
+        calendar = Calendar.from_ical(module.make_calendar(title, events, URL, 3))
+        show = list(calendar.walk("VEVENT"))[0]
+        self.assertEqual(show.decoded("DTEND") - show.decoded("DTSTART"), timedelta(hours=3))
+        self.assertIn("3時間", str(show["DESCRIPTION"]))
+
+    def test_changed_duration_updates_existing_events_without_changing_uid(self):
+        text = module.concert_text(HTML)
+        title, events = module.validate_tour({"title": "sumika Live Tour 2027", "events": EVENTS}, text)
+        first = module.make_calendar(title, events, URL, 2)
+        changed = module.make_calendar(title, events, URL, 3, first)
+        old = list(Calendar.from_ical(first).walk("VEVENT"))[0]
+        updated = list(Calendar.from_ical(changed).walk("VEVENT"))[0]
+        self.assertEqual(old["UID"], updated["UID"])
+        self.assertEqual(int(updated["SEQUENCE"]), 1)
+        self.assertEqual(updated.decoded("DTEND") - updated.decoded("DTSTART"), timedelta(hours=3))
+        self.assertEqual(module.make_calendar(title, events, URL, 3, changed), changed)
+
+    def test_csv_loads_multiple_hours_and_rejects_bad_rows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / "tours.csv"
+            config.write_text(f"# comment\n2,{URL}?ima=123\n3,https://example.org/tour\n", encoding="utf-8")
+            entries = module.load_config(config)
+            self.assertEqual([(hours, url) for hours, url, _ in entries],
+                             [(2, URL), (3, "https://example.org/tour")])
+            for content in ("0,https://example.org/tour\n", "3,not-a-url\n",
+                            f"2,{URL}\n3,{URL}?ima=other\n", "2,https://example.org,extra\n", "# empty\n"):
+                with self.subTest(content=content):
+                    config.write_text(content, encoding="utf-8")
+                    with self.assertRaises(ValueError):
+                        module.load_config(config)
+
+    def test_batch_does_not_write_if_a_page_fails(self):
+        response = {"title": "sumika Live Tour 2027", "events": EVENTS}
+        entries = [(2, URL, "sumika-ticket261213"), (3, "https://example.org/tour", "tour-other")]
+        with (
+            patch("sys.argv", ["import_live_tour.py"]),
+            patch.object(module, "load_config", return_value=entries),
+            patch.dict("os.environ", {"GEMINI_APIKEY": "test-key"}),
+            patch.object(module, "fetch_page", side_effect=[HTML, ValueError("失敗")]),
+            patch.object(module, "request_tour", return_value=response),
+            patch.object(Path, "exists", return_value=False),
+            patch.object(Path, "write_bytes", autospec=True) as write,
+        ):
+            with self.assertRaisesRegex(ValueError, "example.org"):
+                module.main()
+            write.assert_not_called()
+
+    def test_shared_time_schedule_of_another_site(self):
+        html = """<html><body><h1>Another Tour 2027</h1>
+        <p>■ 日程／会場</p>
+        <p>2027.04.22(木)｜大阪 会場A</p><p>2027.04.23(金)｜東京 会場B</p>
+        <p>■時間</p><p>OPEN 18:00 / START 19:00</p>
+        <script>2027.04.24 Fake venue</script></body></html>"""
+        events = [
+            {"date": "2027-04-22", "open": "18:00", "start": "19:00", "venue": "大阪 会場A"},
+            {"date": "2027-04-23", "open": "18:00", "start": "19:00", "venue": "東京 会場B"},
+        ]
+        text = module.concert_text(html)
+        _, records = module.validate_tour({"title": "Another Tour 2027", "events": events}, text)
+        self.assertEqual(len(records), 2)
+        with self.assertRaises(ValueError):
+            module.validate_tour({"title": "Another Tour 2027", "events": events[:1]}, text)
+
+    def test_missing_duplicate_or_hallucinated_show_is_rejected(self):
+        text = module.concert_text(HTML)
+        for events in (EVENTS[:1], EVENTS + EVENTS[:1], [dict(EVENTS[0], venue="存在しない会場"), EVENTS[1]]):
+            with self.subTest(events=events), self.assertRaises(ValueError):
+                module.validate_tour({"title": "sumika Live Tour 2027", "events": events}, text)
+
+    def test_missing_or_unrecognized_page_is_rejected(self):
+        with self.assertRaises(ValueError):
+            module.concert_text("<html>ログインしてください</html>")
+        with self.assertRaises(ValueError):
+            module.validate_tour({"title": "sumika", "events": []}, "sumika 2027")
+
+    def test_https_urls_accept_other_domains_and_keep_query(self):
+        self.assertEqual(module.canonical_url(URL + "?ima=123"), (URL, "sumika-ticket261213"))
+        other = "https://example.org/tour?show=123"
+        canonical, filename = module.canonical_url(other + "#details")
+        self.assertEqual(canonical, other)
+        self.assertTrue(filename.startswith("tour-"))
+        self.assertEqual(module.canonical_url(other)[1], filename)
+        self.assertNotEqual(module.canonical_url("https://example.org/tour?show=456")[1], filename)
+
+    def test_import_passes_other_domain_and_query_to_fetch(self):
+        url = "https://example.org/tour?show=123"
+        response = {"title": "sumika Live Tour 2027", "events": EVENTS}
+        with (
+            patch("sys.argv", ["import_live_tour.py"]),
+            patch.object(module, "load_config", return_value=[(3, url, "tour-test")]),
+            patch.dict("os.environ", {"GEMINI_APIKEY": "test-key"}),
+            patch.object(module, "fetch_page", return_value=HTML) as fetch,
+            patch.object(module, "request_tour", return_value=response),
+            patch.object(Path, "exists", return_value=False),
+            patch.object(Path, "mkdir"),
+            patch.object(Path, "write_bytes", autospec=True) as write,
+        ):
+            module.main()
+        fetch.assert_called_once_with(url)
+        path, contents = write.call_args.args
+        self.assertEqual(path.parent, module.ROOT / "calender")
+        self.assertTrue(path.name.startswith("tour-"))
+        show = list(Calendar.from_ical(contents).walk("VEVENT"))[0]
+        self.assertEqual(str(show["URL"]), url)
+
+    def test_invalid_urls_are_rejected(self):
+        for url in ("http://sumika-atticroom.com/s/n62/ticket/detail/ticket1",
+                    "https:///tour", "https://user:password@example.org/tour",
+                    "https://example.org:99999/tour", "https://example.org/a b"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                module.canonical_url(url)
+
+
+if __name__ == "__main__":
+    unittest.main()

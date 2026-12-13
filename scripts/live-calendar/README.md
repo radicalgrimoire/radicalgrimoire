@@ -1,0 +1,48 @@
+# ライブ公演カレンダー
+
+[`calender/tours.csv`](../../calender/tours.csv) に、公演時間と公開公演情報ページの
+HTTPS URL を1行ずつ設定します。時間は正の整数で、開演からの時間数です。
+
+```csv
+2,https://sumika-atticroom.com/s/n62/ticket/detail/ticket261213
+3,https://alexandros.jp/contents/1124115
+```
+
+上記の2行目は追加例です。CSVには他のURLも追加でき、空行と `#` で始まる
+コメント行は無視されます。同じURLの重複、空の設定、不正な行はエラーになります。
+カンマを含むURLはCSVの規則に従いダブルクォートで囲んでください。
+
+GitHub Actions の「Import live tour」は入力なしで手動実行でき、設定された全URLを
+取り込みます。事前にリポジトリの Actions secrets に Gemini API キーを
+`GEMINI_APIKEY` として登録してください。
+公演情報の本文は抽出のため Google Gemini API に送信します。
+
+sumika ATTiC ROOM のチケットページでは `calender/sumika-<ticket ID>.ics`、
+それ以外の URL では URL のハッシュを使った `calender/tour-<hash>.ics` を生成し、実行した
+ブランチにコミットします。再実行すると同じページのファイルを更新し、異なる
+ページのカレンダーは保持します。sumika ATTiC ROOM のチケットページのクエリ文字列は
+取り除きますが、それ以外ではクエリ文字列も URL として保存します。秘密情報を含む
+URL は指定しないでください。
+ファイルの Raw URL をカレンダーアプリに登録できます。
+
+公演は日本時間の開演時刻から設定した時間の予定として登録します。終了時刻は
+公式発表ではなく仮設定です。開場時刻と元ページのURLは予定の説明欄に記録します。
+現在は、sumika ATTiC ROOM の例のように各公演に日時を記載する形式と、上記
+[Alexandros] の例のように日程・会場一覧と共通の開場・開演時刻を記載する
+形式を対象としています。すべてのサイトに対応しているわけではなく、別形式や
+ログインが必要なページでは失敗します。
+
+AI の抽出結果は元ページの公演日時と照合し、いずれかのURLで取得・解析に失敗した場合は
+どの ICS も更新せず失敗します。CSVからURLを削除しても既存のICSは削除しません。
+それでも年・会場などの誤認は完全には防げない
+ため、取り込み後は公式ページと照合してください。AI の出力により再実行時の
+結果が変わる場合もあります。
+
+ローカル実行:
+
+```powershell
+pip install -r scripts\live-calendar\requirements.txt
+$env:GEMINI_APIKEY = '<Gemini API key>'
+python scripts\live-calendar\import_live_tour.py
+python -m unittest discover -s scripts\live-calendar -p 'test_*.py'
+```

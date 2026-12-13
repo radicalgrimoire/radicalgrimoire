@@ -18,6 +18,11 @@ This repository gathers and distributes the annual ritual calendar of its rival 
 Freedom of religion is constitutionally protected in Japan.
 I have therefore chosen to place my faith in the Yomiuri Giants.
 
+## Live tour calendar
+
+The [live tour calendar importer](scripts/live-calendar/README.md) creates
+iCalendar files from configured public tour pages.
+
 ## docker-helix-p4
 
 Version control is supposed to protect history.
