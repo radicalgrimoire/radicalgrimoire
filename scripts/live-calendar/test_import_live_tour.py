@@ -3,7 +3,7 @@ import io
 from pathlib import Path
 import tempfile
 import unittest
-from datetime import timedelta
+from datetime import date, timedelta
 from unittest.mock import patch
 from urllib.error import HTTPError
 
@@ -58,6 +58,10 @@ class ImportLiveTourTests(unittest.TestCase):
         with (
             patch("sys.argv", ["import_live_tour.py"]),
             patch.object(module, "load_config", return_value=[(2, URL, "sumika-ticket261213")]),
+            patch.object(module, "load_local_venues", return_value={
+                (URL, date(2027, 7, 2), "長良川国際会議場 メインホール"): "確認済み会場, 住所",
+                ("https://example.org/tour", date(2027, 7, 2), "長良川国際会議場 メインホール"): "別ツアーの会場",
+            }),
             patch.dict("os.environ", {"GEMINI_APIKEY": "test-key"}),
             patch.object(module, "fetch_page", return_value=HTML),
             patch.object(module, "request_tour", return_value=response),
@@ -68,7 +72,94 @@ class ImportLiveTourTests(unittest.TestCase):
             module.main()
         path, contents = write.call_args.args
         self.assertEqual(path, module.ROOT / "calender" / "sumika-ticket261213.ics")
-        self.assertEqual(len(list(Calendar.from_ical(contents).walk("VEVENT"))), 2)
+        shows = list(Calendar.from_ical(contents).walk("VEVENT"))
+        self.assertEqual(len(shows), 2)
+        self.assertEqual(str(shows[0]["LOCATION"]), "確認済み会場, 住所")
+        self.assertIn("公式掲載の会場: 長良川国際会議場 メインホール", str(shows[0]["DESCRIPTION"]))
+        self.assertEqual(str(shows[1]["LOCATION"]), "別の会場")
+        self.assertNotIn("公式掲載の会場:", str(shows[1]["DESCRIPTION"]))
+
+    def test_local_venues_validate_entries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "local-venues.env"
+            path.write_text(
+                f"# comment\n{URL}?ima=123|2027-07-02|東京Ｄ|会場, 住所=別館|入口\n"
+                "https://example.org/tour?x=1|2027-07-02|会場B|別の会場\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                module.load_local_venues(path),
+                {
+                    (URL, date(2027, 7, 2), "東京D"): "会場, 住所=別館|入口",
+                    ("https://example.org/tour?x=1", date(2027, 7, 2), "会場B"): "別の会場",
+                },
+            )
+            for content in (
+                f"{URL}|2027-02-30|会場|住所\n",
+                f"{URL}|2027-07-02|会場|\n",
+                "2027-07-02|会場|住所\n",
+                f"{URL}|2027-07-02|会場|住所\n{URL}?ima=123|2027-07-02|会場|別住所\n",
+            ):
+                with self.subTest(content=content):
+                    path.write_text(content, encoding="utf-8")
+                    with self.assertRaises(ValueError):
+                        module.load_local_venues(path)
+
+    def test_changed_location_updates_existing_event(self):
+        title, events = module.validate_tour(
+            {"title": "sumika Live Tour 2027", "events": EVENTS}, module.concert_text(HTML)
+        )
+        original = module.make_calendar(title, events, URL, 2)
+        updated = module.make_calendar(
+            title, events, URL, 2, original,
+            {(date(2027, 7, 2), "長良川国際会議場 メインホール"): "確認済み会場"},
+        )
+        old = list(Calendar.from_ical(original).walk("VEVENT"))[0]
+        show = list(Calendar.from_ical(updated).walk("VEVENT"))[0]
+        self.assertEqual(show["UID"], old["UID"])
+        self.assertEqual(int(show["SEQUENCE"]), 1)
+        self.assertEqual(str(show["LOCATION"]), "確認済み会場")
+
+    def test_unmatched_official_venue_stops_import_before_any_write(self):
+        response = {"title": "sumika Live Tour 2027", "events": EVENTS}
+        with (
+            patch("sys.argv", ["import_live_tour.py"]),
+            patch.object(module, "load_config", return_value=[(2, URL, "sumika-ticket261213")]),
+            patch.object(module, "load_local_venues", return_value={
+                (URL, date(2027, 7, 2), "違う会場"): "確認済み会場",
+            }),
+            patch.dict("os.environ", {"GEMINI_APIKEY": "test-key"}),
+            patch.object(module, "fetch_page", return_value=HTML),
+            patch.object(module, "request_tour", return_value=response),
+            patch.object(Path, "exists", return_value=False),
+            patch.object(Path, "write_bytes", autospec=True) as write,
+        ):
+            with self.assertRaisesRegex(ValueError, "公式会場.*一致しません"):
+                module.main()
+            write.assert_not_called()
+
+    def test_multiple_venues_same_day_and_unknown_date(self):
+        title, events = module.validate_tour(
+            {"title": "sumika Live Tour 2027", "events": EVENTS}, module.concert_text(HTML)
+        )
+        events[1]["start"] = events[0]["start"] + timedelta(hours=4)
+        venues = {
+            (date(2027, 7, 2), "長良川国際会議場 メインホール"): "会場A, 住所",
+            (date(2027, 7, 2), "別の会場"): "会場B, 住所",
+            (date(2027, 8, 1), "過去または別の日の会場"): "住所",
+        }
+        shows = list(Calendar.from_ical(module.make_calendar(title, events, URL, 2, local_venues=venues)).walk("VEVENT"))
+        self.assertEqual([str(show["LOCATION"]) for show in shows], ["会場A, 住所", "会場B, 住所"])
+
+    def test_same_venue_on_same_day_applies_to_both_shows(self):
+        title, events = module.validate_tour(
+            {"title": "sumika Live Tour 2027", "events": EVENTS}, module.concert_text(HTML)
+        )
+        events[1]["start"] = events[0]["start"] + timedelta(hours=4)
+        events[1]["venue"] = events[0]["venue"]
+        venues = {(date(2027, 7, 2), events[0]["venue"]): "確認済み会場"}
+        shows = list(Calendar.from_ical(module.make_calendar(title, events, URL, 2, local_venues=venues)).walk("VEVENT"))
+        self.assertEqual([str(show["LOCATION"]) for show in shows], ["確認済み会場", "確認済み会場"])
 
     def test_calendar_has_all_jst_shows_and_is_repeatable(self):
         text = module.concert_text(HTML)

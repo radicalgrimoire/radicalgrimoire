@@ -7,7 +7,7 @@ import argparse
 from collections import Counter
 import copy
 import csv
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import hashlib
 from html.parser import HTMLParser
 import json
@@ -26,6 +26,7 @@ from icalendar import Calendar, Event
 ROOT = Path(__file__).resolve().parents[2]
 OUTPUT_DIRECTORY = ROOT / "calender"
 CONFIG_PATH = OUTPUT_DIRECTORY / "tours.csv"
+LOCATIONS_PATH = OUTPUT_DIRECTORY / "local-venues.env"
 MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.6-flash")
 JST = timezone(timedelta(hours=9))
 DATE_PATTERN = re.compile(
@@ -88,6 +89,27 @@ def load_config(path: Path) -> list[tuple[int, str, str]]:
     if not entries:
         raise ValueError(f"{path}: 公演URLが指定されていません")
     return entries
+
+
+def load_local_venues(path: Path) -> dict[tuple[str, date, str], str]:
+    venues = {}
+    for line_number, raw_line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        fields = [field.strip() for field in line.split("|", 3)]
+        if len(fields) != 4 or not all(fields) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", fields[1]):
+            raise ValueError(f"{path}:{line_number}: URL、日付、公式会場、Googleの場所を指定してください")
+        try:
+            url, _ = canonical_url(fields[0])
+            day = date.fromisoformat(fields[1])
+        except ValueError as error:
+            raise ValueError(f"{path}:{line_number}: URLまたは日付が不正です: {error}") from error
+        entry = (url, day, normalized(fields[2]))
+        if entry in venues:
+            raise ValueError(f"{path}:{line_number}: 同じURL、日付、公式会場が重複しています")
+        venues[entry] = fields[3]
+    return venues
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -279,8 +301,15 @@ def validate_tour(data: object, text: str) -> tuple[str, list[dict]]:
 
 
 def make_calendar(
-    title: str, events: list[dict], url: str, hours: int, previous: bytes | None = None
+    title: str, events: list[dict], url: str, hours: int, previous: bytes | None = None,
+    local_venues: dict[tuple[date, str], str] | None = None,
 ) -> bytes:
+    local_venues = local_venues or {}
+    official_venues = {(event["start"].date(), normalized(event["venue"])) for event in events}
+    event_dates = {day for day, _ in official_venues}
+    for day, official_venue in local_venues:
+        if day in event_dates and (day, official_venue) not in official_venues:
+            raise ValueError(f"対応表の公式会場が公演情報と一致しません: 日付={day}, 会場={official_venue}")
     previous_events = {}
     if previous:
         calendar = Calendar.from_ical(previous)
@@ -300,8 +329,12 @@ def make_calendar(
         event.add("dtstart", start.astimezone(timezone.utc))
         event.add("dtend", (start + timedelta(hours=hours)).astimezone(timezone.utc))
         event.add("summary", title)
-        event.add("location", record["venue"])
-        event.add("description", f"開場 {record['open']}\n終了時刻は開演から{hours}時間の仮設定です。\n{url}")
+        venue = local_venues.get((start.date(), normalized(record["venue"])))
+        event.add("location", venue if venue is not None else record["venue"])
+        description = f"開場 {record['open']}\n終了時刻は開演から{hours}時間の仮設定です。"
+        if venue is not None:
+            description += f"\n公式掲載の会場: {record['venue']}"
+        event.add("description", f"{description}\n{url}")
         event.add("url", url)
         old = previous_events.get(uid)
         if old is not None:
@@ -323,6 +356,7 @@ def main() -> None:
     parser.add_argument("--config", type=Path, default=CONFIG_PATH, help="公演時間とURLのCSV")
     args = parser.parse_args()
     entries = load_config(args.config)
+    venues = load_local_venues(LOCATIONS_PATH)
     api_key = os.environ.get("GEMINI_APIKEY")
     if not api_key:
         raise ValueError("GEMINI_APIKEYを設定してください")
@@ -333,7 +367,12 @@ def main() -> None:
             title, events = validate_tour(request_tour(text, api_key), text)
             path = OUTPUT_DIRECTORY / f"{filename}.ics"
             previous = path.read_bytes() if path.exists() else None
-            contents = make_calendar(title, events, url, hours, previous)
+            local_venues = {
+                (day, official): venue
+                for (tour_url, day, official), venue in venues.items()
+                if tour_url == url
+            }
+            contents = make_calendar(title, events, url, hours, previous, local_venues)
         except (ValueError, OSError, urllib.error.URLError, OverflowError) as error:
             raise ValueError(f"{url}: {error}") from error
         results.append((path, contents, len(events)))
