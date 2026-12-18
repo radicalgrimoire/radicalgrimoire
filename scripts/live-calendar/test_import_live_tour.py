@@ -266,6 +266,47 @@ class ImportLiveTourTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             module.validate_tour({"title": "Another Tour 2027", "events": events[:1]}, text)
 
+    def test_performance_time_labels_are_order_independent(self):
+        labels = (
+            "15:00 開場 ／ 16:00 開演",
+            "開場 15:00 / 開演 16:00",
+            "16:00 開演、15:00 開場",
+            "OPEN 15:00 START 16:00",
+            "開場：１５：００<br>１６：００ 開演",
+        )
+        event = {"date": "2026-12-31", "open": "15:00", "start": "16:00", "venue": "オリックス劇場"}
+        for timing in labels:
+            html = f"""<html><body><h1>SOPHIA YEAR END LIVE 2026</h1>
+            <p>2026年12月31日(木) {timing}<br>会場: オリックス劇場</p></body></html>"""
+            with self.subTest(timing=timing):
+                text = module.concert_text(html)
+                _, records = module.validate_tour({"title": "SOPHIA YEAR END LIVE 2026", "events": [event]}, text)
+                self.assertEqual(records[0]["open"], "15:00")
+                self.assertEqual(records[0]["start"].hour, 16)
+                wrong = dict(event, open="16:00", start="15:00")
+                with self.assertRaises(ValueError):
+                    module.validate_tour({"title": "SOPHIA YEAR END LIVE 2026", "events": [wrong]}, text)
+
+    def test_date_with_incomplete_times_does_not_allow_partial_tour(self):
+        html = """<html><body><h1>Tour 2027</h1>
+        <p>2027年7月2日(金) 開場18:00 / 開演19:00<br>会場A</p>
+        <p>2027年7月3日(土) 17:00 開演<br>会場B</p></body></html>"""
+        event = {"date": "2027-07-02", "open": "18:00", "start": "19:00", "venue": "会場A"}
+        with self.assertRaises(ValueError):
+            module.validate_tour({"title": "Tour 2027", "events": [event]}, module.concert_text(html))
+
+    def test_explicit_year_and_single_digit_hours_are_validated(self):
+        html = """<html><body><h1>Tour 2027</h1>
+        <p>2026年7月2日(木) 9:00 開場 / 10:00 開演<br>会場A</p></body></html>"""
+        event = {"date": "2026-07-02", "open": "09:00", "start": "10:00", "venue": "会場A"}
+        text = module.concert_text(html)
+        _, records = module.validate_tour({"title": "Tour 2027", "events": [event]}, text)
+        self.assertEqual(records[0]["open"], "09:00")
+        with self.assertRaises(ValueError):
+            module.validate_tour(
+                {"title": "Tour 2027", "events": [dict(event, date="2027-07-02")]}, text
+            )
+
     def test_missing_duplicate_or_hallucinated_show_is_rejected(self):
         text = module.concert_text(HTML)
         for events in (EVENTS[:1], EVENTS + EVENTS[:1], [dict(EVENTS[0], venue="存在しない会場"), EVENTS[1]]):

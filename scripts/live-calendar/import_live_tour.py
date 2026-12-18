@@ -31,9 +31,20 @@ CONFIG_PATH = CALENDAR_DIRECTORY / "tours.csv"
 LOCATIONS_PATH = CALENDAR_DIRECTORY / "local-venues.env"
 MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.6-flash")
 JST = timezone(timedelta(hours=9))
+TIME_LABEL = (
+    r"(?:\d{1,2}:\d{2}\s*(?:開場|開演|OPEN|START)"
+    r"|(?:開場|開演|OPEN|START)\s*:?\s*\d{1,2}:\d{2})"
+)
 DATE_PATTERN = re.compile(
-    r"(\d{1,2})月(\d{1,2})日\s*(?:[（(][^）)]*[）)])?\s*"
-    r"開場\s*(\d{1,2}:\d{2})\s*/\s*開演\s*(\d{1,2}:\d{2})"
+    r"(?<!\d)(?:(?P<year>\d{4})\s*年\s*)?(?P<month>\d{1,2})\s*月\s*"
+    r"(?P<day>\d{1,2})\s*日\s*(?:[（(][^）)]*[）)])?\s*"
+    rf"(?P<first>{TIME_LABEL})(?:\s*[/,、・|]?\s*(?P<second>{TIME_LABEL}))?",
+    re.IGNORECASE,
+)
+TIME_PATTERN = re.compile(
+    r"(?:(?P<time_before>\d{1,2}:\d{2})\s*(?P<label_after>開場|開演|OPEN|START)"
+    r"|(?P<label_before>開場|開演|OPEN|START)\s*:?\s*(?P<time_after>\d{1,2}:\d{2}))",
+    re.IGNORECASE,
 )
 RADICAL_VARIANTS = str.maketrans({"⻑": "長", "⻄": "西", "⺠": "民"})
 
@@ -258,10 +269,26 @@ def normalized(value: str) -> str:
 def validate_tour(data: object, text: str) -> tuple[str, list[dict]]:
     source = normalized(text)
     venue_source = re.sub(r"\s+(?=\()", "", source)
-    matches = DATE_PATTERN.findall(text)
+    matches = list(DATE_PATTERN.finditer(text))
     shared = None
     if matches:
-        expected = Counter((int(m), int(d), opening, start) for m, d, opening, start in matches)
+        expected = Counter()
+        for match in matches:
+            if not match["second"]:
+                raise ValueError("公演の開場・開演時刻を両方確認できません")
+            times = {}
+            for value in (match["first"], match["second"]):
+                timing = TIME_PATTERN.fullmatch(value)
+                if timing is None:
+                    raise ValueError(f"公演時刻の形式が不正です: {value}")
+                label = (timing["label_before"] or timing["label_after"]).upper()
+                time = timing["time_before"] or timing["time_after"]
+                key = "open" if label in {"開場", "OPEN"} else "start"
+                if key in times:
+                    raise ValueError("公演の開場・開演時刻を両方確認できません")
+                times[key] = datetime.strptime(time, "%H:%M").strftime("%H:%M")
+            year = int(match["year"]) if match["year"] else None
+            expected[(year, int(match["month"]), int(match["day"]), times["open"], times["start"])] += 1
     else:
         schedule = re.search(r"日程\s*/\s*会場(.*?)■\s*時間", text, re.DOTALL)
         times = re.search(r"■\s*時間\s*OPEN\s*(\d{1,2}:\d{2})\s*/\s*START\s*(\d{1,2}:\d{2})", text, re.IGNORECASE)
@@ -270,7 +297,7 @@ def validate_tour(data: object, text: str) -> tuple[str, list[dict]]:
         dates = re.findall(r"(?<!\d)(\d{4})[./-](\d{1,2})[./-](\d{1,2})(?!\d)", schedule.group(1))
         if not dates:
             raise ValueError("ページから公演日を確認できません")
-        shared = times.groups()
+        shared = tuple(datetime.strptime(value, "%H:%M").strftime("%H:%M") for value in times.groups())
         expected = Counter((int(year), int(month), int(day), *shared) for year, month, day in dates)
     if not isinstance(data, dict):
         raise ValueError("Geminiの応答がJSONオブジェクトではありません")
@@ -291,7 +318,7 @@ def validate_tour(data: object, text: str) -> tuple[str, list[dict]]:
             raise ValueError("公演日時の形式が不正です")
         try:
             moment = datetime.strptime(f"{date} {start}", "%Y-%m-%d %H:%M").replace(tzinfo=JST)
-            datetime.strptime(opening, "%H:%M")
+            opening = datetime.strptime(opening, "%H:%M").strftime("%H:%M")
         except ValueError as error:
             raise ValueError("公演日時が不正です") from error
         if str(moment.year) not in source:
@@ -300,7 +327,8 @@ def validate_tour(data: object, text: str) -> tuple[str, list[dict]]:
         if not venue_name or re.sub(r"\s+(?=\()", "", venue_name) not in venue_source:
             raise ValueError(f"抽出した会場を元ページで確認できません: 日付={date!r}, 会場={venue[:200]!r}")
         key = (moment.month, moment.day, opening, start)
-        actual[(moment.year, *key) if shared else key] += 1
+        year_key = (moment.year, *key)
+        actual[year_key if shared or year_key in expected else (None, *key)] += 1
         validated.append({"start": moment, "open": opening, "venue": venue_name})
     if actual != expected:
         raise ValueError("抽出した公演日時が元ページと一致しません。ICSは更新しません")
