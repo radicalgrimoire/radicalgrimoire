@@ -33,6 +33,16 @@ Raw URL を購読している場合は、移動先の `calender/ics/` の URL �
 [`calender/local-venues.env`](../../calender/local-venues.env) に次の形式で記入します。
 Googleの場所は地図で確認したものを記入してください。
 
+GitHub Actions の「Update local venues」を手動実行すると、`calender/ics/` 内の
+ICSから未登録のURL・日付を追加し、実行したブランチにコミットします。追加文字は空、
+場所はICSの会場名を仮入力します。**Googleの場所として確認されたものではありません。**
+既存行は変更・削除しません。同じURL・日付に異なる会場があるなど、1行に
+決められない場合はエラーとなり、ファイルは更新しません。
+
+「Import live tour」→「Update local venues」の順に実行し、追加された行の公演名と
+Googleの場所を確認・編集してコミットした後、再度「Import live tour」を実行すると
+ICSに反映されます。Googleカレンダーへの同期は別途実行してください。
+
 ```text
 公演ページのURL|YYYY-MM-DD|追加文字|確認済みの施設名と住所
 https://example.com/tour|2027-01-23|東京公演|東京ドーム, 東京都文京区後楽1-3-61
