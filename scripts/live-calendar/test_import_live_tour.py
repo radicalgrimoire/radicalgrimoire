@@ -272,6 +272,23 @@ class ImportLiveTourTests(unittest.TestCase):
             with self.subTest(events=events), self.assertRaises(ValueError):
                 module.validate_tour({"title": "sumika Live Tour 2027", "events": events}, text)
 
+    def test_venue_with_parenthetical_on_next_line(self):
+        html = """<html><div class="concert_information">
+        <p>sumika Live Tour 2027</p>
+        7月4日(日)開場16:00/開演17:00<br>
+        シンフォニアテクノロジー響ホール伊勢<br>(伊勢市観光⽂化会館)
+        </div></html>"""
+        text = module.concert_text(html)
+        event = {
+            "date": "2027-07-04", "open": "16:00", "start": "17:00",
+            "venue": "シンフォニアテクノロジー響ホール伊勢(伊勢市観光文化会館)",
+        }
+        _, records = module.validate_tour({"title": "sumika Live Tour 2027", "events": [event]}, text)
+        self.assertEqual(records[0]["venue"], event["venue"])
+        event["venue"] = "シンフォニアテクノロジー響ホール伊勢(別の会館)"
+        with self.assertRaisesRegex(ValueError, "会場"):
+            module.validate_tour({"title": "sumika Live Tour 2027", "events": [event]}, text)
+
     def test_validation_error_identifies_unmatched_year_or_venue(self):
         text = module.concert_text(HTML)
         for event, expected in (

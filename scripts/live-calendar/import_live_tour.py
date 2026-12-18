@@ -257,6 +257,7 @@ def normalized(value: str) -> str:
 
 def validate_tour(data: object, text: str) -> tuple[str, list[dict]]:
     source = normalized(text)
+    venue_source = re.sub(r"\s+(?=\()", "", source)
     matches = DATE_PATTERN.findall(text)
     shared = None
     if matches:
@@ -295,11 +296,12 @@ def validate_tour(data: object, text: str) -> tuple[str, list[dict]]:
             raise ValueError("公演日時が不正です") from error
         if str(moment.year) not in source:
             raise ValueError(f"抽出した公演年を元ページで確認できません: 日付={date!r}")
-        if not normalized(venue) or normalized(venue) not in source:
+        venue_name = normalized(venue)
+        if not venue_name or re.sub(r"\s+(?=\()", "", venue_name) not in venue_source:
             raise ValueError(f"抽出した会場を元ページで確認できません: 日付={date!r}, 会場={venue[:200]!r}")
         key = (moment.month, moment.day, opening, start)
         actual[(moment.year, *key) if shared else key] += 1
-        validated.append({"start": moment, "open": opening, "venue": normalized(venue)})
+        validated.append({"start": moment, "open": opening, "venue": venue_name})
     if actual != expected:
         raise ValueError("抽出した公演日時が元ページと一致しません。ICSは更新しません")
     if len({event["start"] for event in validated}) != len(validated):
