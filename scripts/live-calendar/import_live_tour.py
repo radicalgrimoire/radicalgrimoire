@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import re
 import sys
+from typing import NamedTuple
 import unicodedata
 import urllib.error
 import urllib.parse
@@ -35,6 +36,11 @@ DATE_PATTERN = re.compile(
     r"開場\s*(\d{1,2}:\d{2})\s*/\s*開演\s*(\d{1,2}:\d{2})"
 )
 RADICAL_VARIANTS = str.maketrans({"⻑": "長", "⻄": "西", "⺠": "民"})
+
+
+class VenueOverride(NamedTuple):
+    title_suffix: str
+    location: str
 
 
 def canonical_url(url: str) -> tuple[str, str]:
@@ -92,24 +98,24 @@ def load_config(path: Path) -> list[tuple[int, str, str]]:
     return entries
 
 
-def load_local_venues(path: Path) -> dict[tuple[str, date, str], str]:
+def load_local_venues(path: Path) -> dict[tuple[str, date], VenueOverride]:
     venues = {}
     for line_number, raw_line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
         line = raw_line.strip()
         if not line or line.startswith("#"):
             continue
         fields = [field.strip() for field in line.split("|", 3)]
-        if len(fields) != 4 or not all(fields) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", fields[1]):
-            raise ValueError(f"{path}:{line_number}: URL、日付、公式会場、Googleの場所を指定してください")
+        if len(fields) != 4 or not all(fields[:2]) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", fields[1]):
+            raise ValueError(f"{path}:{line_number}: URL、日付、追加文字、Googleの場所を指定してください")
         try:
             url, _ = canonical_url(fields[0])
             day = date.fromisoformat(fields[1])
         except ValueError as error:
             raise ValueError(f"{path}:{line_number}: URLまたは日付が不正です: {error}") from error
-        entry = (url, day, normalized(fields[2]))
+        entry = (url, day)
         if entry in venues:
-            raise ValueError(f"{path}:{line_number}: 同じURL、日付、公式会場が重複しています")
-        venues[entry] = fields[3]
+            raise ValueError(f"{path}:{line_number}: 同じURLと日付が重複しています")
+        venues[entry] = VenueOverride(fields[2], fields[3])
     return venues
 
 
@@ -303,14 +309,9 @@ def validate_tour(data: object, text: str) -> tuple[str, list[dict]]:
 
 def make_calendar(
     title: str, events: list[dict], url: str, hours: int, previous: bytes | None = None,
-    local_venues: dict[tuple[date, str], str] | None = None,
+    local_venues: dict[date, VenueOverride] | None = None,
 ) -> bytes:
     local_venues = local_venues or {}
-    official_venues = {(event["start"].date(), normalized(event["venue"])) for event in events}
-    event_dates = {day for day, _ in official_venues}
-    for day, official_venue in local_venues:
-        if day in event_dates and (day, official_venue) not in official_venues:
-            raise ValueError(f"対応表の公式会場が公演情報と一致しません: 日付={day}, 会場={official_venue}")
     previous_events = {}
     if previous:
         calendar = Calendar.from_ical(previous)
@@ -329,11 +330,13 @@ def make_calendar(
         event.add("uid", uid)
         event.add("dtstart", start.astimezone(timezone.utc))
         event.add("dtend", (start + timedelta(hours=hours)).astimezone(timezone.utc))
-        event.add("summary", title)
-        venue = local_venues.get((start.date(), normalized(record["venue"])))
-        event.add("location", venue if venue is not None else record["venue"])
+        override = local_venues.get(start.date())
+        suffix = override.title_suffix if override else ""
+        event.add("summary", f"{title} {suffix}" if suffix else title)
+        venue = override.location if override else ""
+        event.add("location", venue or record["venue"])
         description = f"開場 {record['open']}"
-        if venue is not None:
+        if venue:
             description += f"\n公式掲載の会場: {record['venue']}"
         event.add("description", f"{description}\n{url}")
         event.add("url", url)
@@ -369,8 +372,8 @@ def main() -> None:
             path = OUTPUT_DIRECTORY / f"{filename}.ics"
             previous = path.read_bytes() if path.exists() else None
             local_venues = {
-                (day, official): venue
-                for (tour_url, day, official), venue in venues.items()
+                day: venue
+                for (tour_url, day), venue in venues.items()
                 if tour_url == url
             }
             contents = make_calendar(title, events, url, hours, previous, local_venues)
