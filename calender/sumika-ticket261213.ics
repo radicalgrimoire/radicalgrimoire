@@ -1,0 +1,102 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//radicalgrimoire//sumika tour calendar//JA
+X-WR-CALNAME:sumika[camp session] Live Tour 2027
+BEGIN:VEVENT
+SUMMARY:sumika[camp session] Live Tour 2027
+DTSTART:20270702T100000Z
+DTEND:20270702T120000Z
+DTSTAMP:20261218T094946Z
+UID:b3e26718a385ce08a7fe8f509721344fd8710096f7bef56732cb8d9ca74b52e1@radic
+ algrimoire
+DESCRIPTION:開場 18:00\n終了時刻は開演から2時間の仮設定
+ です。\nhttps://sumika-atticroom.com/s/n62/ticket/detail/ticket261213
+LOCATION:長良川国際会議場 メインホール
+URL:https://sumika-atticroom.com/s/n62/ticket/detail/ticket261213
+END:VEVENT
+BEGIN:VEVENT
+SUMMARY:sumika[camp session] Live Tour 2027
+DTSTART:20270704T080000Z
+DTEND:20270704T100000Z
+DTSTAMP:20261218T094946Z
+UID:ccf3bd6f06596feae14c9e3bd3df5452fd6aaa06516042caaa28642781c2593a@radic
+ algrimoire
+DESCRIPTION:開場 16:00\n終了時刻は開演から2時間の仮設定
+ です。\nhttps://sumika-atticroom.com/s/n62/ticket/detail/ticket261213
+LOCATION:シンフォニアテクノロジー響ホール伊勢 (伊勢市
+ 観光文化会館)
+URL:https://sumika-atticroom.com/s/n62/ticket/detail/ticket261213
+END:VEVENT
+BEGIN:VEVENT
+SUMMARY:sumika[camp session] Live Tour 2027
+DTSTART:20270709T100000Z
+DTEND:20270709T120000Z
+DTSTAMP:20261218T094946Z
+UID:4c28b88cf91eb8ca75c840f194fe6038506da8ab3eb1b95170702fd7ea4ab29e@radic
+ algrimoire
+DESCRIPTION:開場 18:00\n終了時刻は開演から2時間の仮設定
+ です。\nhttps://sumika-atticroom.com/s/n62/ticket/detail/ticket261213
+LOCATION:宗像ユリックス イベントホール
+URL:https://sumika-atticroom.com/s/n62/ticket/detail/ticket261213
+END:VEVENT
+BEGIN:VEVENT
+SUMMARY:sumika[camp session] Live Tour 2027
+DTSTART:20270711T070000Z
+DTEND:20270711T090000Z
+DTSTAMP:20261218T094946Z
+UID:5e098c6fe9ea3b9786d84479d90badf47d3354df25f082c4c3feb3b7a8312c2c@radic
+ algrimoire
+DESCRIPTION:開場 15:00\n終了時刻は開演から2時間の仮設定
+ です。\nhttps://sumika-atticroom.com/s/n62/ticket/detail/ticket261213
+LOCATION:宮崎市民文化ホール 大ホール
+URL:https://sumika-atticroom.com/s/n62/ticket/detail/ticket261213
+END:VEVENT
+BEGIN:VEVENT
+SUMMARY:sumika[camp session] Live Tour 2027
+DTSTART:20270717T080000Z
+DTEND:20270717T100000Z
+DTSTAMP:20261218T094946Z
+UID:0ae2f9df554664df2a68d6b8e8c8e5cba7d3781ec9d0a2340a53c5b745a3ebc7@radic
+ algrimoire
+DESCRIPTION:開場 16:00\n終了時刻は開演から2時間の仮設定
+ です。\nhttps://sumika-atticroom.com/s/n62/ticket/detail/ticket261213
+LOCATION:河口湖ステラシアター
+URL:https://sumika-atticroom.com/s/n62/ticket/detail/ticket261213
+END:VEVENT
+BEGIN:VEVENT
+SUMMARY:sumika[camp session] Live Tour 2027
+DTSTART:20270724T070000Z
+DTEND:20270724T090000Z
+DTSTAMP:20261218T094946Z
+UID:2217b6be2e87c88eee39840d61e78ce0d191842c59571d8c8b6ecdf413c6c66a@radic
+ algrimoire
+DESCRIPTION:開場 15:00\n終了時刻は開演から2時間の仮設定
+ です。\nhttps://sumika-atticroom.com/s/n62/ticket/detail/ticket261213
+LOCATION:和歌山県民文化会館
+URL:https://sumika-atticroom.com/s/n62/ticket/detail/ticket261213
+END:VEVENT
+BEGIN:VEVENT
+SUMMARY:sumika[camp session] Live Tour 2027
+DTSTART:20270727T100000Z
+DTEND:20270727T120000Z
+DTSTAMP:20261218T094946Z
+UID:3472fe357fd826f6966d1f60055f50baa0a8f467d1e56668bb962a0fe3c646e3@radic
+ algrimoire
+DESCRIPTION:開場 18:00\n終了時刻は開演から2時間の仮設定
+ です。\nhttps://sumika-atticroom.com/s/n62/ticket/detail/ticket261213
+LOCATION:フェスティバルホール
+URL:https://sumika-atticroom.com/s/n62/ticket/detail/ticket261213
+END:VEVENT
+BEGIN:VEVENT
+SUMMARY:sumika[camp session] Live Tour 2027
+DTSTART:20270729T100000Z
+DTEND:20270729T120000Z
+DTSTAMP:20261218T094946Z
+UID:a14c597dfafb478260f5f74764cfebc1963d1a7f62a32eb4c27a859e044ad7a8@radic
+ algrimoire
+DESCRIPTION:開場 18:00\n終了時刻は開演から2時間の仮設定
+ です。\nhttps://sumika-atticroom.com/s/n62/ticket/detail/ticket261213
+LOCATION:LINE CUBE SHIBUYA
+URL:https://sumika-atticroom.com/s/n62/ticket/detail/ticket261213
+END:VEVENT
+END:VCALENDAR
