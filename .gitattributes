@@ -2,4 +2,4 @@
 /scripts/** text eol=lf
 /tech/LORE.md text eol=lf
 /tech/lore-*.md text eol=lf
-/calender/*.ics -text
+/calender/**/*.ics -text

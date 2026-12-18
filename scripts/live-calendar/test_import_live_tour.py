@@ -53,7 +53,7 @@ class ImportLiveTourTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Gemini API.*HTTP 503"):
                 module.request_tour("text", "test-key")
 
-    def test_import_saves_calendar_in_calender_directory(self):
+    def test_import_saves_calendar_in_ics_directory(self):
         response = {"title": "sumika Live Tour 2027", "events": EVENTS}
         with (
             patch("sys.argv", ["import_live_tour.py"]),
@@ -71,13 +71,34 @@ class ImportLiveTourTests(unittest.TestCase):
         ):
             module.main()
         path, contents = write.call_args.args
-        self.assertEqual(path, module.ROOT / "calender" / "sumika-ticket261213.ics")
+        self.assertEqual(path, module.ROOT / "calender" / "ics" / "sumika-ticket261213.ics")
         shows = list(Calendar.from_ical(contents).walk("VEVENT"))
         self.assertEqual(len(shows), 2)
         self.assertEqual(str(shows[0]["LOCATION"]), "確認済み会場, 住所")
         self.assertIn("公式掲載の会場: 長良川国際会議場 メインホール", str(shows[0]["DESCRIPTION"]))
         self.assertEqual(str(shows[1]["LOCATION"]), "別の会場")
         self.assertNotIn("公式掲載の会場:", str(shows[1]["DESCRIPTION"]))
+
+    def test_import_reuses_previous_calendar_in_ics_directory(self):
+        response = {"title": "sumika Live Tour 2027", "events": EVENTS}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / "calender" / "ics"
+            with (
+                patch("sys.argv", ["import_live_tour.py"]),
+                patch.object(module, "ROOT", root),
+                patch.object(module, "OUTPUT_DIRECTORY", output),
+                patch.object(module, "load_config", return_value=[(2, URL, "sumika-ticket261213")]),
+                patch.object(module, "load_local_venues", return_value={}),
+                patch.dict("os.environ", {"GEMINI_APIKEY": "test-key"}),
+                patch.object(module, "fetch_page", return_value=HTML),
+                patch.object(module, "request_tour", return_value=response),
+            ):
+                module.main()
+                path = output / "sumika-ticket261213.ics"
+                first = path.read_bytes()
+                module.main()
+                self.assertEqual(path.read_bytes(), first)
 
     def test_local_venues_validate_entries(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -173,8 +194,7 @@ class ImportLiveTourTests(unittest.TestCase):
         self.assertEqual(shows[0].decoded("DTSTART").astimezone(module.JST).hour, 19)
         self.assertEqual(shows[0].decoded("DTEND") - shows[0].decoded("DTSTART"), timedelta(hours=2))
         self.assertEqual(str(shows[0]["LOCATION"]), "長良川国際会議場 メインホール")
-        self.assertIn("開場 18:00", str(shows[0]["DESCRIPTION"]))
-        self.assertIn("仮設定", str(shows[0]["DESCRIPTION"]))
+        self.assertEqual(str(shows[0]["DESCRIPTION"]), f"開場 18:00\n{URL}")
         self.assertEqual(str(shows[0]["URL"]), URL)
         self.assertNotEqual(shows[0]["UID"], shows[1]["UID"])
         self.assertNotIn(b"\n", first.replace(b"\r\n", b""))
@@ -185,7 +205,6 @@ class ImportLiveTourTests(unittest.TestCase):
         calendar = Calendar.from_ical(module.make_calendar(title, events, URL, 3))
         show = list(calendar.walk("VEVENT"))[0]
         self.assertEqual(show.decoded("DTEND") - show.decoded("DTSTART"), timedelta(hours=3))
-        self.assertIn("3時間", str(show["DESCRIPTION"]))
 
     def test_changed_duration_updates_existing_events_without_changing_uid(self):
         text = module.concert_text(HTML)
@@ -293,7 +312,7 @@ class ImportLiveTourTests(unittest.TestCase):
             module.main()
         fetch.assert_called_once_with(url)
         path, contents = write.call_args.args
-        self.assertEqual(path.parent, module.ROOT / "calender")
+        self.assertEqual(path.parent, module.ROOT / "calender" / "ics")
         self.assertTrue(path.name.startswith("tour-"))
         show = list(Calendar.from_ical(contents).walk("VEVENT"))[0]
         self.assertEqual(str(show["URL"]), url)

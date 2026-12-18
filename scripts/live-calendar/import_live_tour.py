@@ -24,9 +24,10 @@ from icalendar import Calendar, Event
 
 
 ROOT = Path(__file__).resolve().parents[2]
-OUTPUT_DIRECTORY = ROOT / "calender"
-CONFIG_PATH = OUTPUT_DIRECTORY / "tours.csv"
-LOCATIONS_PATH = OUTPUT_DIRECTORY / "local-venues.env"
+CALENDAR_DIRECTORY = ROOT / "calender"
+OUTPUT_DIRECTORY = CALENDAR_DIRECTORY / "ics"
+CONFIG_PATH = CALENDAR_DIRECTORY / "tours.csv"
+LOCATIONS_PATH = CALENDAR_DIRECTORY / "local-venues.env"
 MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.6-flash")
 JST = timezone(timedelta(hours=9))
 DATE_PATTERN = re.compile(
@@ -331,7 +332,7 @@ def make_calendar(
         event.add("summary", title)
         venue = local_venues.get((start.date(), normalized(record["venue"])))
         event.add("location", venue if venue is not None else record["venue"])
-        description = f"開場 {record['open']}\n終了時刻は開演から{hours}時間の仮設定です。"
+        description = f"開場 {record['open']}"
         if venue is not None:
             description += f"\n公式掲載の会場: {record['venue']}"
         event.add("description", f"{description}\n{url}")
